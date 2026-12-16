@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://gokulsiddhu007.github.io/pdf-merger-windows/sitemap.xml
