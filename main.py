@@ -64,6 +64,19 @@ class App(BaseTk):
                 self.files.append(path)
         self.refresh()
 
+    def add_files(self):
+        paths = filedialog.askopenfilenames(title="Select PDF / image files", filetypes=SUPPORTED)
+        for path in paths:
+            if path not in self.files:
+                self.files.append(path)
+        self.refresh()
+
+    def on_drop(self, event):
+        for path in self.tk.splitlist(event.data):
+            if os.path.isfile(path) and path not in self.files:
+                self.files.append(path)
+        self.refresh()
+
     def thumbnail(self, path):
         if Image is None or fitz is None:
             return None
