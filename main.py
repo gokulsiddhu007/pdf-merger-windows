@@ -1,4 +1,5 @@
 import io
+import random
 import os
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -27,18 +28,21 @@ class App(BaseTk):
         self.title(APP_TITLE)
         self.geometry("920x700")
         self.minsize(640, 460)
-        self.configure(bg="#0B1220")
+        self.configure(bg="#F5F5F5")
         self.files = []
         style = ttk.Style(self)
         style.theme_use("clam")
         style.configure("TButton", font=("Segoe UI", 11, "bold"), padding=10)
-        tk.Label(self, text="📄  PDF Merger", font=("Segoe UI", 28, "bold"), fg="white", bg="#0B1220").pack(pady=(22, 2))
-        tk.Label(self, text="Drag & drop PDF, JPG, PNG files here — or click Add files", font=("Segoe UI", 12), fg="#94A3B8", bg="#0B1220").pack(pady=(0, 16))
-        frame = tk.Frame(self, bg="#16213A", highlightbackground="#2A3A5F", highlightthickness=1)
+        top = tk.Frame(self, bg="#2D2D2D"); top.pack(fill="x")
+        tk.Label(top, text="  PDF Merger", font=("Segoe UI", 13, "bold"), fg="white", bg="#2D2D2D").pack(side="left", pady=10)
+        tk.Label(top, text="Combine files  ", font=("Segoe UI", 11), fg="#CCCCCC", bg="#2D2D2D").pack(side="right", pady=10)
+        tk.Label(self, text="Combine files", font=("Segoe UI", 28, "bold"), fg="#1D1D1F", bg="#F5F5F5").pack(pady=(22, 2))
+        tk.Label(self, text="Add files, drag to reorder, then combine into one PDF.", font=("Segoe UI", 12), fg="#6E6E73", bg="#F5F5F5").pack(pady=(0, 16))
+        frame = tk.Frame(self, bg="#FFFFFF", highlightbackground="#D6D6D6", highlightthickness=1)
         frame.pack(fill="both", expand=True, padx=22, pady=6)
-        self.canvas = tk.Canvas(frame, bg="#0F1930", highlightthickness=0)
+        self.canvas = tk.Canvas(frame, bg="#FFFFFF", highlightthickness=0)
         scrollbar = ttk.Scrollbar(frame, orient="vertical", command=self.canvas.yview)
-        self.cards_frame = tk.Frame(self.canvas, bg="#0F1930")
+        self.cards_frame = tk.Frame(self.canvas, bg="#FFFFFF")
         self.cards_frame.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
         self.canvas.create_window((0, 0), window=self.cards_frame, anchor="nw")
         self.canvas.configure(yscrollcommand=scrollbar.set)
@@ -46,12 +50,12 @@ class App(BaseTk):
         scrollbar.pack(side="right", fill="y", pady=14)
         self.thumb_refs = []
         self.drag_index = None
-        self.status = tk.Label(self, text="No files added", font=("Segoe UI", 11), fg="#A7F3D0", bg="#0B1220")
+        self.status = tk.Label(self, text="No files added", font=("Segoe UI", 11), fg="#6E6E73", bg="#F5F5F5")
         self.status.pack(pady=8)
-        row = tk.Frame(self, bg="#0B1220"); row.pack(pady=6)
+        row = tk.Frame(self, bg="#F5F5F5"); row.pack(pady=6)
         ttk.Button(row, text="➕ Add files", command=self.add_files).grid(row=0, column=0, padx=5)
         ttk.Button(row, text="Clear all", command=self.clear).grid(row=0, column=1, padx=5)
-        merge = tk.Button(self, text="MERGE INTO ONE PDF", font=("Segoe UI", 14, "bold"), fg="white", bg="#059669", activebackground="#047857", borderwidth=0, padx=28, pady=14, command=self.merge)
+        merge = tk.Button(self, text="Combine", font=("Segoe UI", 14, "bold"), fg="white", bg="#1473E6", activebackground="#0D66D0", borderwidth=0, padx=28, pady=14, command=self.merge)
         merge.pack(pady=(10, 22))
         if DND_FILES:
             for widget in (self, frame, self.canvas):
@@ -61,16 +65,57 @@ class App(BaseTk):
 
     def add_files(self):
         paths = filedialog.askopenfilenames(title="Select PDF / image files", filetypes=SUPPORTED)
+        added = 0
         for path in paths:
             if path not in self.files:
-                self.files.append(path)
+                self.files.append(path); added += 1
         self.refresh()
 
     def on_drop(self, event):
+        added = 0
         for path in self.tk.splitlist(event.data):
             if os.path.isfile(path) and path not in self.files:
-                self.files.append(path)
+                self.files.append(path); added += 1
         self.refresh()
+
+
+    def bubble_burst(self, count=1):
+        """Bubbly pop animation when files are dropped / uploaded."""
+        try:
+            w, h = max(self.winfo_width(), 900), max(self.winfo_height(), 650)
+            overlay = tk.Canvas(self, width=w, height=h, highlightthickness=0, bg="#F5F5F7")
+            # transparent-ish overlay on Windows; harmless elsewhere
+            try: overlay.attributes("-transparentcolor", "#F5F5F7")
+            except Exception: pass
+            overlay.place(x=0, y=0, relwidth=1, relheight=1)
+            overlay.lift()
+            bubbles = []
+            colors = ["#7DD3FC", "#A5B4FC", "#F9A8D4", "#6EE7B7", "#FCD34D", "#C4B5FD"]
+            for _ in range(28 + count * 8):
+                r = random.randint(8, 34)
+                x = random.randint(30, w - 30); y = h - random.randint(0, 120)
+                c = random.choice(colors)
+                oid = overlay.create_oval(x-r, y-r, x+r, y+r, outline=c, width=3)
+                shine = overlay.create_oval(x-r//2, y-r//2, x-r//4, y-r//4, fill="white", outline="")
+                bubbles.append([oid, shine, x, y, r, random.uniform(2.5, 6), random.uniform(-1.4, 1.4)])
+            label = overlay.create_text(w//2, h//2, text=f"🫧 {count} file(s) added!", font=("Segoe UI", 24, "bold"), fill="#0071E3")
+            steps = [0]
+            def tick():
+                steps[0] += 1
+                for b in bubbles:
+                    b[3] -= b[5]; b[2] += b[6] + (1.2 if steps[0] % 8 < 4 else -1.2)
+                    r = b[4] + (2 if steps[0] % 6 == 0 else 0)
+                    overlay.coords(b[0], b[2]-r, b[3]-r, b[2]+r, b[3]+r)
+                    overlay.coords(b[1], b[2]-r//2, b[3]-r//2, b[2]-r//4, b[3]-r//4)
+                if steps[0] == 18:
+                    overlay.delete(label)
+                if steps[0] < 55:
+                    self.after(28, tick)
+                else:
+                    overlay.destroy()
+            tick()
+        except Exception:
+            pass
 
     def thumbnail(self, path):
         if Image is None or fitz is None:
@@ -96,20 +141,20 @@ class App(BaseTk):
             child.destroy()
         self.thumb_refs = []
         if not self.files:
-            tk.Label(self.cards_frame, text="Drag files here\nPDF • JPG • PNG", font=("Segoe UI", 16), fg="#64748B", bg="#0F1930").grid(row=0, column=0, padx=40, pady=60)
+            tk.Label(self.cards_frame, text="Drag files here\nPDF • JPG • PNG", font=("Segoe UI", 16), fg="#6E6E73", bg="#FFFFFF").grid(row=0, column=0, padx=40, pady=60)
         cols = 4
         for i, path in enumerate(self.files):
-            card = tk.Frame(self.cards_frame, bg="#1E293B", highlightbackground="#334155", highlightthickness=1, cursor="hand2")
+            card = tk.Frame(self.cards_frame, bg="#FFFFFF", highlightbackground="#D2D2D7", highlightthickness=1, cursor="hand2")
             card.grid(row=i // cols, column=i % cols, padx=8, pady=8, sticky="n")
             photo = self.thumbnail(path)
             if photo:
-                tk.Label(card, image=photo, bg="#1E293B").pack(padx=8, pady=(8, 2))
+                tk.Label(card, image=photo, bg="#FFFFFF").pack(padx=8, pady=(8, 2))
             else:
-                tk.Label(card, text="📄", font=("Segoe UI", 34), bg="#1E293B").pack(padx=8, pady=(8, 2))
-            tk.Label(card, text=f"{i+1}. {os.path.basename(path)}", font=("Segoe UI", 9), fg="white", bg="#1E293B", wraplength=130).pack(padx=6)
-            btns = tk.Frame(card, bg="#1E293B"); btns.pack(pady=6)
+                tk.Label(card, text="📄", font=("Segoe UI", 34), bg="#FFFFFF").pack(padx=8, pady=(8, 2))
+            tk.Label(card, text=f"{i+1}. {os.path.basename(path)}", font=("Segoe UI", 9), fg="#1D1D1F", bg="#FFFFFF", wraplength=130).pack(padx=6)
+            btns = tk.Frame(card, bg="#FFFFFF"); btns.pack(pady=6)
             for label, action in [("👁", lambda i=i: self.view_document(i)), ("⏮", lambda i=i: self.move_to(i, 0)), ("⬆", lambda i=i: self.move(i, -1)), ("⬇", lambda i=i: self.move(i, 1)), ("⏭", lambda i=i: self.move_to(i, len(self.files)-1)), ("✕", lambda i=i: self.remove(i))]:
-                tk.Button(btns, text=label, font=("Segoe UI", 10), fg="white", bg="#334155", activebackground="#2563EB", borderwidth=0, padx=5, pady=2, command=action).pack(side="left", padx=2)
+                tk.Button(btns, text=label, font=("Segoe UI", 10), fg="#1D1D1F", bg="#E8E8ED", activebackground="#D1D1D6", borderwidth=0, padx=5, pady=2, command=action).pack(side="left", padx=2)
             card.card_index = i
             # Bind drag to the card and its labels (not the buttons), and
             # resolve the drop target from the pointer position on release:
@@ -163,18 +208,18 @@ class App(BaseTk):
         win = tk.Toplevel(self)
         win.title(os.path.basename(path))
         win.geometry("900x800")
-        win.configure(bg="#0F172A")
+        win.configure(bg="#F5F5F7")
         state = {"page": 0, "zoom": 1.0, "photo": None}
-        header = tk.Frame(win, bg="#0F172A"); header.pack(fill="x", padx=12, pady=8)
-        title = tk.Label(header, text=os.path.basename(path), font=("Segoe UI", 13, "bold"), fg="white", bg="#0F172A"); title.pack(side="left")
-        page_label = tk.Label(header, text="", font=("Segoe UI", 11), fg="#94A3B8", bg="#0F172A"); page_label.pack(side="right")
-        canvas = tk.Canvas(win, bg="#1E293B", highlightthickness=0)
+        header = tk.Frame(win, bg="#F5F5F7"); header.pack(fill="x", padx=12, pady=8)
+        title = tk.Label(header, text=os.path.basename(path), font=("Segoe UI", 13, "bold"), fg="#1D1D1F", bg="#F5F5F7"); title.pack(side="left")
+        page_label = tk.Label(header, text="", font=("Segoe UI", 11), fg="#6E6E73", bg="#F5F5F7"); page_label.pack(side="right")
+        canvas = tk.Canvas(win, bg="#FFFFFF", highlightthickness=0)
         vs = ttk.Scrollbar(win, orient="vertical", command=canvas.yview)
         hs = ttk.Scrollbar(win, orient="horizontal", command=canvas.xview)
         canvas.configure(yscrollcommand=vs.set, xscrollcommand=hs.set)
         canvas.pack(fill="both", expand=True, padx=12)
         vs.pack(side="right", fill="y"); hs.pack(fill="x", padx=12)
-        controls = tk.Frame(win, bg="#0F172A"); controls.pack(fill="x", padx=12, pady=10)
+        controls = tk.Frame(win, bg="#F5F5F7"); controls.pack(fill="x", padx=12, pady=10)
         def render():
             try:
                 ext = os.path.splitext(path)[1].lower()
