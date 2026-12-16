@@ -1,3 +1,4 @@
+import datetime
 import io
 import random
 import os
@@ -255,7 +256,7 @@ class App(BaseTk):
             messagebox.showerror(APP_TITLE, "PyMuPDF is missing."); return
         if not self.files:
             messagebox.showwarning(APP_TITLE, "Add at least one file first."); return
-        out = filedialog.asksaveasfilename(title="Save merged PDF", defaultextension=".pdf", filetypes=[("PDF", "*.pdf")], initialfile="merged.pdf")
+        out = filedialog.asksaveasfilename(title="Save merged PDF", defaultextension=".pdf", filetypes=[("PDF", "*.pdf")], initialfile=f"Combined_{datetime.date.today().isoformat()}.pdf")
         if not out: return
         try:
             doc = fitz.open()
