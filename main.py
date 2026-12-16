@@ -1,3 +1,4 @@
+import io
 import os
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -6,6 +7,10 @@ try:
     import fitz  # PyMuPDF
 except ImportError:
     fitz = None
+try:
+    from PIL import Image, ImageTk
+except Exception:
+    Image = ImageTk = None
 try:
     from tkinterdnd2 import DND_FILES, TkinterDnD
     BaseTk = TkinterDnD.Tk
@@ -20,7 +25,7 @@ class App(BaseTk):
     def __init__(self):
         super().__init__()
         self.title(APP_TITLE)
-        self.geometry("760x560")
+        self.geometry("920x700")
         self.minsize(640, 460)
         self.configure(bg="#0B1220")
         self.files = []
@@ -31,20 +36,25 @@ class App(BaseTk):
         tk.Label(self, text="Drag & drop PDF, JPG, PNG files here — or click Add files", font=("Segoe UI", 12), fg="#94A3B8", bg="#0B1220").pack(pady=(0, 16))
         frame = tk.Frame(self, bg="#16213A", highlightbackground="#2A3A5F", highlightthickness=1)
         frame.pack(fill="both", expand=True, padx=22, pady=6)
-        self.listbox = tk.Listbox(frame, font=("Segoe UI", 11), bg="#0F1930", fg="white", selectbackground="#2563EB", activestyle="none", borderwidth=0)
-        self.listbox.pack(fill="both", expand=True, padx=14, pady=14)
+        self.canvas = tk.Canvas(frame, bg="#0F1930", highlightthickness=0)
+        scrollbar = ttk.Scrollbar(frame, orient="vertical", command=self.canvas.yview)
+        self.cards_frame = tk.Frame(self.canvas, bg="#0F1930")
+        self.cards_frame.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
+        self.canvas.create_window((0, 0), window=self.cards_frame, anchor="nw")
+        self.canvas.configure(yscrollcommand=scrollbar.set)
+        self.canvas.pack(side="left", fill="both", expand=True, padx=(14, 0), pady=14)
+        scrollbar.pack(side="right", fill="y", pady=14)
+        self.thumb_refs = []
+        self.drag_index = None
         self.status = tk.Label(self, text="No files added", font=("Segoe UI", 11), fg="#A7F3D0", bg="#0B1220")
         self.status.pack(pady=8)
         row = tk.Frame(self, bg="#0B1220"); row.pack(pady=6)
         ttk.Button(row, text="➕ Add files", command=self.add_files).grid(row=0, column=0, padx=5)
-        ttk.Button(row, text="⬆ Move up", command=lambda: self.move(-1)).grid(row=0, column=1, padx=5)
-        ttk.Button(row, text="⬇ Move down", command=lambda: self.move(1)).grid(row=0, column=2, padx=5)
-        ttk.Button(row, text="✕ Remove", command=self.remove).grid(row=0, column=3, padx=5)
-        ttk.Button(row, text="Clear", command=self.clear).grid(row=0, column=4, padx=5)
+        ttk.Button(row, text="Clear all", command=self.clear).grid(row=0, column=1, padx=5)
         merge = tk.Button(self, text="MERGE INTO ONE PDF", font=("Segoe UI", 14, "bold"), fg="white", bg="#059669", activebackground="#047857", borderwidth=0, padx=28, pady=14, command=self.merge)
         merge.pack(pady=(10, 22))
         if DND_FILES:
-            for widget in (self, frame, self.listbox):
+            for widget in (self, frame, self.canvas):
                 widget.drop_target_register(DND_FILES)
                 widget.dnd_bind("<<Drop>>", self.on_drop)
 
@@ -54,35 +64,72 @@ class App(BaseTk):
                 self.files.append(path)
         self.refresh()
 
-    def refresh(self):
-        self.listbox.delete(0, tk.END)
-        for i, path in enumerate(self.files, 1):
-            self.listbox.insert(tk.END, f"{i}.  {os.path.basename(path)}")
-        self.status.config(text=f"{len(self.files)} file(s) ready" if self.files else "No files added")
+    def thumbnail(self, path):
+        if Image is None or fitz is None:
+            return None
+        try:
+            ext = os.path.splitext(path)[1].lower()
+            if ext == ".pdf":
+                with fitz.open(path) as doc:
+                    page = doc[0]
+                    pix = page.get_pixmap(matrix=fitz.Matrix(0.35, 0.35))
+                    img = Image.open(io.BytesIO(pix.tobytes("png")))
+            else:
+                img = Image.open(path)
+            img.thumbnail((110, 130))
+            photo = ImageTk.PhotoImage(img)
+            self.thumb_refs.append(photo)
+            return photo
+        except Exception:
+            return None
 
-    def add_files(self):
-        paths = filedialog.askopenfilenames(title="Select PDF / image files", filetypes=SUPPORTED)
-        for p in paths:
-            if p not in self.files:
-                self.files.append(p)
+    def refresh(self):
+        for child in self.cards_frame.winfo_children():
+            child.destroy()
+        self.thumb_refs = []
+        if not self.files:
+            tk.Label(self.cards_frame, text="Drag files here\nPDF • JPG • PNG", font=("Segoe UI", 16), fg="#64748B", bg="#0F1930").grid(row=0, column=0, padx=40, pady=60)
+        cols = 4
+        for i, path in enumerate(self.files):
+            card = tk.Frame(self.cards_frame, bg="#1E293B", highlightbackground="#334155", highlightthickness=1, cursor="hand2")
+            card.grid(row=i // cols, column=i % cols, padx=8, pady=8, sticky="n")
+            photo = self.thumbnail(path)
+            if photo:
+                tk.Label(card, image=photo, bg="#1E293B").pack(padx=8, pady=(8, 2))
+            else:
+                tk.Label(card, text="📄", font=("Segoe UI", 34), bg="#1E293B").pack(padx=8, pady=(8, 2))
+            tk.Label(card, text=f"{i+1}. {os.path.basename(path)}", font=("Segoe UI", 9), fg="white", bg="#1E293B", wraplength=130).pack(padx=6)
+            btns = tk.Frame(card, bg="#1E293B"); btns.pack(pady=6)
+            for label, action in [("⏮", lambda i=i: self.move_to(i, 0)), ("⬆", lambda i=i: self.move(i, -1)), ("⬇", lambda i=i: self.move(i, 1)), ("⏭", lambda i=i: self.move_to(i, len(self.files)-1)), ("✕", lambda i=i: self.remove(i))]:
+                tk.Button(btns, text=label, font=("Segoe UI", 10), fg="white", bg="#334155", activebackground="#2563EB", borderwidth=0, padx=5, pady=2, command=action).pack(side="left", padx=2)
+            for widget in (card,):
+                widget.bind("<ButtonPress-1>", lambda e, i=i: setattr(self, "drag_index", i))
+                widget.bind("<ButtonRelease-1>", lambda e, i=i: self.drop_on(i))
+        self.status.config(text=f"{len(self.files)} file(s) ready — drag cards or use ⏮ ⬆ ⬇ ⏭ to reorder" if self.files else "No files added")
+
+    def drop_on(self, target):
+        src = self.drag_index
+        self.drag_index = None
+        if src is None or src == target:
+            return
+        item = self.files.pop(src)
+        self.files.insert(target, item)
         self.refresh()
 
-    def selected(self):
-        sel = self.listbox.curselection()
-        return sel[0] if sel else None
+    def move_to(self, i, target):
+        item = self.files.pop(i)
+        self.files.insert(target, item)
+        self.refresh()
 
-    def move(self, delta):
-        i = self.selected()
-        if i is None: return
+    def move(self, i, delta):
         j = i + delta
         if 0 <= j < len(self.files):
             self.files[i], self.files[j] = self.files[j], self.files[i]
-            self.refresh(); self.listbox.selection_set(j)
+            self.refresh()
 
-    def remove(self):
-        i = self.selected()
-        if i is not None:
-            del self.files[i]; self.refresh()
+    def remove(self, i):
+        del self.files[i]
+        self.refresh()
 
     def clear(self):
         self.files.clear(); self.refresh()
