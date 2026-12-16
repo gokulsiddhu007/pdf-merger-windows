@@ -108,7 +108,7 @@ class App(BaseTk):
                 tk.Label(card, text="📄", font=("Segoe UI", 34), bg="#1E293B").pack(padx=8, pady=(8, 2))
             tk.Label(card, text=f"{i+1}. {os.path.basename(path)}", font=("Segoe UI", 9), fg="white", bg="#1E293B", wraplength=130).pack(padx=6)
             btns = tk.Frame(card, bg="#1E293B"); btns.pack(pady=6)
-            for label, action in [("⏮", lambda i=i: self.move_to(i, 0)), ("⬆", lambda i=i: self.move(i, -1)), ("⬇", lambda i=i: self.move(i, 1)), ("⏭", lambda i=i: self.move_to(i, len(self.files)-1)), ("✕", lambda i=i: self.remove(i))]:
+            for label, action in [("👁", lambda i=i: self.view_document(i)), ("⏮", lambda i=i: self.move_to(i, 0)), ("⬆", lambda i=i: self.move(i, -1)), ("⬇", lambda i=i: self.move(i, 1)), ("⏭", lambda i=i: self.move_to(i, len(self.files)-1)), ("✕", lambda i=i: self.remove(i))]:
                 tk.Button(btns, text=label, font=("Segoe UI", 10), fg="white", bg="#334155", activebackground="#2563EB", borderwidth=0, padx=5, pady=2, command=action).pack(side="left", padx=2)
             card.card_index = i
             # Bind drag to the card and its labels (not the buttons), and
@@ -117,8 +117,9 @@ class App(BaseTk):
             # the pointer, so the target must be looked up by coordinates.
             for widget in [card] + [w for w in card.winfo_children() if not isinstance(w, tk.Frame)]:
                 widget.bind("<ButtonPress-1>", lambda e, i=i: setattr(self, "drag_index", i))
+                widget.bind("<Double-Button-1>", lambda e, i=i: self.view_document(i))
                 widget.bind("<ButtonRelease-1>", self.drop_at_pointer)
-        self.status.config(text=f"{len(self.files)} file(s) ready — drag cards or use ⏮ ⬆ ⬇ ⏭ to reorder" if self.files else "No files added")
+        self.status.config(text=f"{len(self.files)} file(s) ready — double-click / 👁 to view, drag cards or use ⏮ ⬆ ⬇ ⏭ to reorder" if self.files else "No files added")
 
     def drop_at_pointer(self, event):
         widget = self.winfo_containing(event.x_root, event.y_root)
@@ -155,6 +156,54 @@ class App(BaseTk):
 
     def clear(self):
         self.files.clear(); self.refresh()
+
+
+    def view_document(self, index):
+        path = self.files[index]
+        win = tk.Toplevel(self)
+        win.title(os.path.basename(path))
+        win.geometry("900x800")
+        win.configure(bg="#0F172A")
+        state = {"page": 0, "zoom": 1.0, "photo": None}
+        header = tk.Frame(win, bg="#0F172A"); header.pack(fill="x", padx=12, pady=8)
+        title = tk.Label(header, text=os.path.basename(path), font=("Segoe UI", 13, "bold"), fg="white", bg="#0F172A"); title.pack(side="left")
+        page_label = tk.Label(header, text="", font=("Segoe UI", 11), fg="#94A3B8", bg="#0F172A"); page_label.pack(side="right")
+        canvas = tk.Canvas(win, bg="#1E293B", highlightthickness=0)
+        vs = ttk.Scrollbar(win, orient="vertical", command=canvas.yview)
+        hs = ttk.Scrollbar(win, orient="horizontal", command=canvas.xview)
+        canvas.configure(yscrollcommand=vs.set, xscrollcommand=hs.set)
+        canvas.pack(fill="both", expand=True, padx=12)
+        vs.pack(side="right", fill="y"); hs.pack(fill="x", padx=12)
+        controls = tk.Frame(win, bg="#0F172A"); controls.pack(fill="x", padx=12, pady=10)
+        def render():
+            try:
+                ext = os.path.splitext(path)[1].lower()
+                if ext == ".pdf":
+                    with fitz.open(path) as doc:
+                        total = len(doc)
+                        state["page"] = max(0, min(state["page"], total - 1))
+                        page = doc[state["page"]]
+                        pix = page.get_pixmap(matrix=fitz.Matrix(1.6 * state["zoom"], 1.6 * state["zoom"]))
+                        img = Image.open(io.BytesIO(pix.tobytes("png")))
+                        page_label.config(text=f"Page {state['page']+1} / {total}")
+                else:
+                    img = Image.open(path).convert("RGB")
+                    w = int(img.width * state["zoom"]); h = int(img.height * state["zoom"])
+                    img = img.resize((max(1,w), max(1,h)))
+                    page_label.config(text="Image")
+                state["photo"] = ImageTk.PhotoImage(img)
+                canvas.delete("all")
+                canvas.create_image(10, 10, anchor="nw", image=state["photo"])
+                canvas.configure(scrollregion=(0, 0, img.width + 20, img.height + 20))
+            except Exception as exc:
+                page_label.config(text=str(exc))
+        for label, cmd in [("◀ Prev", lambda: (state.update(page=state["page"]-1), render())),
+                           ("Next ▶", lambda: (state.update(page=state["page"]+1), render())),
+                           ("－ Zoom", lambda: (state.update(zoom=max(0.3, state["zoom"]-0.2)), render())),
+                           ("＋ Zoom", lambda: (state.update(zoom=min(3.0, state["zoom"]+0.2)), render())),
+                           ("Close", win.destroy)]:
+            ttk.Button(controls, text=label, command=cmd).pack(side="left", padx=4)
+        render()
 
     def merge(self):
         if fitz is None:
