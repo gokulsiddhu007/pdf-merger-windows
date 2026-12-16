@@ -7,3 +7,6 @@ Releases → latest → `PDF-Merger.exe`. If Windows shows "Windows protected yo
 
 ## Build
 GitHub Actions (windows-latest) builds the .exe with PyInstaller on every push and publishes it to Releases.
+
+## License
+Open source under the [MIT License](LICENSE). Anyone can use, copy, modify and share it.
