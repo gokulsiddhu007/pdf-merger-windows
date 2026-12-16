@@ -6,11 +6,17 @@ try:
     import fitz  # PyMuPDF
 except ImportError:
     fitz = None
+try:
+    from tkinterdnd2 import DND_FILES, TkinterDnD
+    BaseTk = TkinterDnD.Tk
+except Exception:
+    DND_FILES = None
+    BaseTk = tk.Tk
 
 APP_TITLE = "PDF Merger — Gokul Charan"
 SUPPORTED = [("PDF & Images", "*.pdf *.jpg *.jpeg *.png *.bmp *.webp"), ("PDF", "*.pdf"), ("Images", "*.jpg *.jpeg *.png *.bmp *.webp"), ("All files", "*.*")]
 
-class App(tk.Tk):
+class App(BaseTk):
     def __init__(self):
         super().__init__()
         self.title(APP_TITLE)
@@ -22,7 +28,7 @@ class App(tk.Tk):
         style.theme_use("clam")
         style.configure("TButton", font=("Segoe UI", 11, "bold"), padding=10)
         tk.Label(self, text="📄  PDF Merger", font=("Segoe UI", 28, "bold"), fg="white", bg="#0B1220").pack(pady=(22, 2))
-        tk.Label(self, text="Add PDF, JPG, PNG files — merge into one PDF", font=("Segoe UI", 12), fg="#94A3B8", bg="#0B1220").pack(pady=(0, 16))
+        tk.Label(self, text="Drag & drop PDF, JPG, PNG files here — or click Add files", font=("Segoe UI", 12), fg="#94A3B8", bg="#0B1220").pack(pady=(0, 16))
         frame = tk.Frame(self, bg="#16213A", highlightbackground="#2A3A5F", highlightthickness=1)
         frame.pack(fill="both", expand=True, padx=22, pady=6)
         self.listbox = tk.Listbox(frame, font=("Segoe UI", 11), bg="#0F1930", fg="white", selectbackground="#2563EB", activestyle="none", borderwidth=0)
@@ -37,6 +43,16 @@ class App(tk.Tk):
         ttk.Button(row, text="Clear", command=self.clear).grid(row=0, column=4, padx=5)
         merge = tk.Button(self, text="MERGE INTO ONE PDF", font=("Segoe UI", 14, "bold"), fg="white", bg="#059669", activebackground="#047857", borderwidth=0, padx=28, pady=14, command=self.merge)
         merge.pack(pady=(10, 22))
+        if DND_FILES:
+            for widget in (self, frame, self.listbox):
+                widget.drop_target_register(DND_FILES)
+                widget.dnd_bind("<<Drop>>", self.on_drop)
+
+    def on_drop(self, event):
+        for path in self.tk.splitlist(event.data):
+            if os.path.isfile(path) and path not in self.files:
+                self.files.append(path)
+        self.refresh()
 
     def refresh(self):
         self.listbox.delete(0, tk.END)
