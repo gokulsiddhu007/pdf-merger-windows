@@ -57,11 +57,6 @@ class App(BaseTk):
             for widget in (self, frame, self.canvas):
                 widget.drop_target_register(DND_FILES)
                 widget.dnd_bind("<<Drop>>", self.on_drop)
-
-    def on_drop(self, event):
-        for path in self.tk.splitlist(event.data):
-            if os.path.isfile(path) and path not in self.files:
-                self.files.append(path)
         self.refresh()
 
     def add_files(self):
@@ -115,10 +110,24 @@ class App(BaseTk):
             btns = tk.Frame(card, bg="#1E293B"); btns.pack(pady=6)
             for label, action in [("⏮", lambda i=i: self.move_to(i, 0)), ("⬆", lambda i=i: self.move(i, -1)), ("⬇", lambda i=i: self.move(i, 1)), ("⏭", lambda i=i: self.move_to(i, len(self.files)-1)), ("✕", lambda i=i: self.remove(i))]:
                 tk.Button(btns, text=label, font=("Segoe UI", 10), fg="white", bg="#334155", activebackground="#2563EB", borderwidth=0, padx=5, pady=2, command=action).pack(side="left", padx=2)
-            for widget in (card,):
+            card.card_index = i
+            # Bind drag to the card and its labels (not the buttons), and
+            # resolve the drop target from the pointer position on release:
+            # Tk sends the release to the pressed widget, not the one under
+            # the pointer, so the target must be looked up by coordinates.
+            for widget in [card] + [w for w in card.winfo_children() if not isinstance(w, tk.Frame)]:
                 widget.bind("<ButtonPress-1>", lambda e, i=i: setattr(self, "drag_index", i))
-                widget.bind("<ButtonRelease-1>", lambda e, i=i: self.drop_on(i))
+                widget.bind("<ButtonRelease-1>", self.drop_at_pointer)
         self.status.config(text=f"{len(self.files)} file(s) ready — drag cards or use ⏮ ⬆ ⬇ ⏭ to reorder" if self.files else "No files added")
+
+    def drop_at_pointer(self, event):
+        widget = self.winfo_containing(event.x_root, event.y_root)
+        while widget is not None and not hasattr(widget, "card_index"):
+            widget = widget.master
+        if widget is not None:
+            self.drop_on(widget.card_index)
+        else:
+            self.drag_index = None
 
     def drop_on(self, target):
         src = self.drag_index
