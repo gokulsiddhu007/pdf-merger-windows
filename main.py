@@ -162,12 +162,50 @@ class App(BaseTk):
             # Tk sends the release to the pressed widget, not the one under
             # the pointer, so the target must be looked up by coordinates.
             for widget in [card] + [w for w in card.winfo_children() if not isinstance(w, tk.Frame)]:
-                widget.bind("<ButtonPress-1>", lambda e, i=i: setattr(self, "drag_index", i))
+                widget.bind("<ButtonPress-1>", lambda e, i=i, c=card: self.start_drag(e, i, c))
+                widget.bind("<B1-Motion>", self.drag_motion)
                 widget.bind("<Double-Button-1>", lambda e, i=i: self.view_document(i))
                 widget.bind("<ButtonRelease-1>", self.drop_at_pointer)
         self.status.config(text=f"{len(self.files)} file(s) ready — double-click / 👁 to view, drag cards or use ⏮ ⬆ ⬇ ⏭ to reorder" if self.files else "No files added")
 
+    def start_drag(self, event, index, card):
+        self.drag_index = index
+        self._drag_card = card
+        self._drag_start = (event.x_root, event.y_root)
+        self._ghost = None
+
+    def drag_motion(self, event):
+        if self.drag_index is None:
+            return
+        sx, sy = getattr(self, "_drag_start", (event.x_root, event.y_root))
+        if abs(event.x_root - sx) + abs(event.y_root - sy) < 6:
+            return
+        # Floating ghost follows the pointer so the move is visible.
+        if getattr(self, "_ghost", None) is None:
+            ghost = tk.Toplevel(self)
+            ghost.overrideredirect(True)
+            ghost.attributes("-alpha", 0.85)
+            name = os.path.basename(self.files[self.drag_index])
+            tk.Label(ghost, text=f"📄 {name}", font=("Segoe UI", 11, "bold"),
+                     fg="#1D1D1F", bg="#EAF2FE", highlightbackground="#1473E6",
+                     highlightthickness=2, padx=14, pady=10).pack()
+            self._ghost = ghost
+            if getattr(self, "_drag_card", None) is not None:
+                self._drag_card.configure(highlightbackground="#1473E6", highlightthickness=2)
+        self._ghost.geometry(f"+{event.x_root + 14}+{event.y_root + 14}")
+        # Highlight the card under the pointer as the drop target.
+        widget = self.winfo_containing(event.x_root, event.y_root)
+        while widget is not None and not hasattr(widget, "card_index"):
+            widget = widget.master
+        for child in self.cards_frame.winfo_children():
+            if hasattr(child, "card_index"):
+                child.configure(highlightbackground="#1473E6" if child is widget else "#D2D2D7",
+                                highlightthickness=2 if child is widget else 1)
+
     def drop_at_pointer(self, event):
+        if getattr(self, "_ghost", None) is not None:
+            self._ghost.destroy()
+            self._ghost = None
         widget = self.winfo_containing(event.x_root, event.y_root)
         while widget is not None and not hasattr(widget, "card_index"):
             widget = widget.master
