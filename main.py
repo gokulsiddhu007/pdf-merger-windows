@@ -173,39 +173,82 @@ class App(BaseTk):
         self._drag_card = card
         self._drag_start = (event.x_root, event.y_root)
         self._ghost = None
+        self._dragging = False
+        self._insert_at = index
+
+    def _card_positions(self):
+        """Grid slot (x, y, w, h) of every card, in cards_frame coords."""
+        return [(c.winfo_x(), c.winfo_y(), c.winfo_width(), c.winfo_height())
+                for c in self.cards_frame.winfo_children() if hasattr(c, "card_index")]
 
     def drag_motion(self, event):
         if self.drag_index is None:
             return
         sx, sy = getattr(self, "_drag_start", (event.x_root, event.y_root))
-        if abs(event.x_root - sx) + abs(event.y_root - sy) < 6:
+        if not self._dragging and abs(event.x_root - sx) + abs(event.y_root - sy) < 6:
             return
-        # Floating ghost follows the pointer so the move is visible.
-        if getattr(self, "_ghost", None) is None:
-            ghost = tk.Toplevel(self)
-            ghost.overrideredirect(True)
-            ghost.attributes("-alpha", 0.85)
-            name = os.path.basename(self.files[self.drag_index])
-            tk.Label(ghost, text=f"📄 {name}", font=("Segoe UI", 11, "bold"),
-                     fg="#1D1D1F", bg="#EAF2FE", highlightbackground="#1473E6",
-                     highlightthickness=2, padx=14, pady=10).pack()
-            self._ghost = ghost
-            if getattr(self, "_drag_card", None) is not None:
-                self._drag_card.configure(highlightbackground="#1473E6", highlightthickness=2)
-        self._ghost.geometry(f"+{event.x_root + 14}+{event.y_root + 14}")
-        # Highlight the card under the pointer as the drop target.
-        widget = self.winfo_containing(event.x_root, event.y_root)
-        while widget is not None and not hasattr(widget, "card_index"):
-            widget = widget.master
-        for child in self.cards_frame.winfo_children():
-            if hasattr(child, "card_index"):
-                child.configure(highlightbackground="#1473E6" if child is widget else "#D2D2D7",
-                                highlightthickness=2 if child is widget else 1)
+        if not self._dragging:
+            self._dragging = True
+            # Lift the real card out of the grid; it will float and follow
+            # the pointer while the other cards slide to make room.
+            card = self._drag_card
+            self._slots = self._card_positions()
+            self._cards = [c for c in self.cards_frame.winfo_children() if hasattr(c, "card_index")]
+            for c in self._cards:
+                c.grid_remove()
+            for pos, c in enumerate(self._cards):
+                x, y, w, h = self._slots[pos]
+                c.place(x=x, y=y, width=w, height=h)
+            card.lift()
+            card.configure(highlightbackground="#1473E6", highlightthickness=2)
+            self._grab = (event.x_root - self.cards_frame.winfo_rootx() - self._slots[self.drag_index][0],
+                          event.y_root - self.cards_frame.winfo_rooty() - self._slots[self.drag_index][1])
+            self._anim = {}
+        # Dragged card follows the pointer.
+        px = event.x_root - self.cards_frame.winfo_rootx() - self._grab[0]
+        py = event.y_root - self.cards_frame.winfo_rooty() - self._grab[1]
+        w, h = self._slots[self.drag_index][2], self._slots[self.drag_index][3]
+        self._drag_card.place(x=px, y=py, width=w, height=h)
+        # Which slot is the pointer over? Others slide to open that gap.
+        cx, cy = px + w // 2, py + h // 2
+        target = min(range(len(self._slots)),
+                     key=lambda i: (self._slots[i][0] + self._slots[i][2] // 2 - cx) ** 2
+                     + (self._slots[i][1] + self._slots[i][3] // 2 - cy) ** 2)
+        if target != self._insert_at:
+            self._insert_at = target
+            order = [i for i in range(len(self._cards)) if i != self.drag_index]
+            order.insert(target, self.drag_index)
+            for slot, card_i in enumerate(order):
+                if card_i == self.drag_index:
+                    continue
+                self._slide_to(self._cards[card_i], self._slots[slot][0], self._slots[slot][1])
+
+    def _slide_to(self, card, tx, ty):
+        """Ease a card to (tx, ty) like Acrobat's reorder animation."""
+        token = object()
+        self._anim[card] = token
+        def step():
+            if self._anim.get(card) is not token or not card.winfo_exists():
+                return
+            x, y = card.winfo_x(), card.winfo_y()
+            dx, dy = tx - x, ty - y
+            if abs(dx) <= 2 and abs(dy) <= 2:
+                card.place(x=tx, y=ty)
+                return
+            card.place(x=x + dx * 0.35, y=y + dy * 0.35)
+            self.after(16, step)
+        step()
 
     def drop_at_pointer(self, event):
-        if getattr(self, "_ghost", None) is not None:
-            self._ghost.destroy()
-            self._ghost = None
+        if getattr(self, "_dragging", False):
+            src, target = self.drag_index, self._insert_at
+            self._dragging = False
+            self.drag_index = None
+            if src != target:
+                item = self.files.pop(src)
+                self.files.insert(target, item)
+            self.refresh()
+            return
         widget = self.winfo_containing(event.x_root, event.y_root)
         while widget is not None and not hasattr(widget, "card_index"):
             widget = widget.master
